@@ -2,9 +2,13 @@
 AmbuLink - Test PFE ING-01 : mini moteur de dispatch d'ambulances.
 
 Probleme : 5 ambulances, 10 appels d'urgence (coordonnees fictives).
-On compare deux methodes d'affectation :
-  1. Baseline gloutonne : chaque appel prend l'ambulance qui arrive le plus vite.
-  2. Affectation optimale globale (algorithme hongrois) avec priorites.
+On compare trois methodes d'affectation :
+  1. Glouton "ordre d'arrivee" : baseline simple, ignore la gravite.
+  2. Glouton "par priorite"    : baseline equitable, traite d'abord les urgences vitales.
+  3. Optimal (algorithme hongrois) : vision globale + priorites.
+
+Puis on verifie que le resultat n'est pas du au hasard en repetant
+l'experience sur 100 scenarios aleatoires.
 
 Lancer :  python dispatch.py
 """
@@ -90,25 +94,31 @@ def travel_time_matrix(ambulances, calls) -> np.ndarray:
 # --------------------------------------------------------------------------
 # 3. Methode 1 : baseline gloutonne
 # --------------------------------------------------------------------------
-def greedy_dispatch(ambulances, calls, travel) -> list[Assignment]:
-    """Les appels sont traites dans l'ordre d'arrivee.
+def greedy_dispatch(ambulances, calls, travel, by_priority: bool = False) -> list[Assignment]:
+    """Methode gloutonne : un appel a la fois, choix local.
 
     Pour chaque appel, on choisit l'ambulance qui arrive le plus tot
     (en tenant compte de sa disponibilite). Aucune vision d'ensemble :
     un choix local peut penaliser les appels suivants.
+
+    - by_priority=False : appels traites dans l'ordre d'arrivee (baseline simple).
+    - by_priority=True  : urgences vitales traitees d'abord (baseline equitable).
     """
+    order = range(len(calls))
+    if by_priority:
+        order = sorted(order, key=lambda i: calls[i].priority)  # tri stable
+
     free_at = {a.id: 0.0 for a in ambulances}  # minute ou chaque ambulance se libere
     result = []
-    for i, call in enumerate(calls):
+    for i in order:
         best = min(
             range(len(ambulances)),
             key=lambda j: free_at[ambulances[j].id] + travel[i, j],
         )
         amb = ambulances[best]
-        wait = free_at[amb.id]
-        result.append(Assignment(call, amb, wait, travel[i, best]))
+        result.append(Assignment(calls[i], amb, free_at[amb.id], travel[i, best]))
         free_at[amb.id] += MISSION_MIN
-    return result
+    return sorted(result, key=lambda a: int(a.call.id[1:]))
 
 
 # --------------------------------------------------------------------------
@@ -139,7 +149,7 @@ def optimal_dispatch(ambulances, calls, travel) -> list[Assignment]:
     for i, k in zip(rows, cols):
         j, s = slots[k]
         result.append(Assignment(calls[i], ambulances[j], s * MISSION_MIN, travel[i, j]))
-    return sorted(result, key=lambda a: a.call.id.zfill(3))
+    return sorted(result, key=lambda a: int(a.call.id[1:]))
 
 
 # --------------------------------------------------------------------------
@@ -151,7 +161,7 @@ def metrics(assignments: list[Assignment]) -> dict:
     vital = [a.response_min for a in assignments if a.call.priority == 1]
     return {
         "Temps de reponse moyen (min)": resp.mean(),
-        "Temps moyen urgences vitales P1 (min)": float(np.mean(vital)),
+        "Temps moyen urgences vitales P1 (min)": float(np.mean(vital)) if vital else float("nan"),
         "Temps de reponse maximum (min)": resp.max(),
         "Cout pondere par priorite": float((weights * resp).sum()),
     }
@@ -170,17 +180,16 @@ def print_report(name: str, assignments: list[Assignment]) -> None:
 # --------------------------------------------------------------------------
 # 6. Visualisation
 # --------------------------------------------------------------------------
-def plot(ambulances, calls, greedy, optimal, path="carte.png") -> None:
+def plot(ambulances, calls, methods: dict, path="carte.png") -> None:
+    """Une carte par methode : etoiles = ambulances, autres formes = appels."""
     colors = plt.cm.tab10(np.arange(len(ambulances)))
     amb_color = {a.id: colors[i] for i, a in enumerate(ambulances)}
     marker = {1: "X", 2: "s", 3: "o"}
 
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6.5), sharex=True, sharey=True)
-    for ax, title, assignments in [
-        (axes[0], "Glouton (baseline)", greedy),
-        (axes[1], "Affectation optimale (hongrois + priorites)", optimal),
-    ]:
-        total = sum(a.response_min for a in assignments) / len(assignments)
+    fig, axes = plt.subplots(1, len(methods), figsize=(6.6 * len(methods), 7.4),
+                             sharex=True, sharey=True)
+    for ax, (title, assignments) in zip(axes, methods.items()):
+        m = metrics(assignments)
         for a in assignments:
             c = amb_color[a.ambulance.id]
             style = "-" if a.wait_min == 0 else "--"  # pointille = 2e mission
@@ -195,7 +204,8 @@ def plot(ambulances, calls, greedy, optimal, path="carte.png") -> None:
                        edgecolor="black", zorder=4)
             ax.annotate(amb.id, (amb.x, amb.y), textcoords="offset points",
                         xytext=(8, -14), fontweight="bold")
-        ax.set_title(f"{title}\nreponse moyenne : {total:.1f} min")
+        ax.set_title(f"{title}\nP1 : {m['Temps moyen urgences vitales P1 (min)']:.1f} min"
+                     f" | moyenne : {m['Temps de reponse moyen (min)']:.1f} min", fontsize=10)
         ax.set_xlabel("x (km)")
         ax.set_xlim(-1, MAP_SIZE_KM + 1)
         ax.set_ylim(-1, MAP_SIZE_KM + 1)
@@ -211,10 +221,65 @@ def plot(ambulances, calls, greedy, optimal, path="carte.png") -> None:
         plt.Line2D([], [], ls="-", color="gray", label="1re mission"),
         plt.Line2D([], [], ls="--", color="gray", label="2e mission"),
     ]
-    fig.legend(handles=handles, loc="lower center", ncol=6, frameon=False)
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    fig.subplots_adjust(left=0.04, right=0.99, top=0.86, bottom=0.16, wspace=0.08)
+    fig.legend(handles=handles, loc="lower center", ncol=6, frameon=False,
+               bbox_to_anchor=(0.5, 0.0))
     fig.savefig(path, dpi=150)
-    print(f"\nCarte enregistree : {path}")
+    plt.close(fig)
+    print(f"Carte enregistree : {path}")
+
+
+# --------------------------------------------------------------------------
+# 7. Experience statistique : 100 scenarios aleatoires
+# --------------------------------------------------------------------------
+def run_experiment(n_seeds: int = 100, path="experience_100_graines.png") -> None:
+    """Repete la comparaison sur n_seeds scenarios pour verifier que le gain
+    n'est pas du au hasard d'un seul tirage."""
+    names = ["Glouton (ordre d'arrivee)", "Glouton (par priorite)", "Optimal (hongrois)"]
+    keys = ["Temps moyen urgences vitales P1 (min)",
+            "Temps de reponse moyen (min)",
+            "Temps de reponse maximum (min)",
+            "Cout pondere par priorite"]
+    res = {n: {k: [] for k in keys} for n in names}
+
+    for seed in range(n_seeds):
+        amb, calls = generate_data(seed)
+        travel = travel_time_matrix(amb, calls)
+        runs = [greedy_dispatch(amb, calls, travel),
+                greedy_dispatch(amb, calls, travel, by_priority=True),
+                optimal_dispatch(amb, calls, travel)]
+        for n, r in zip(names, runs):
+            m = metrics(r)
+            for k in keys:
+                res[n][k].append(m[k])
+
+    print(f"\n=== Experience sur {n_seeds} scenarios (moyennes) ===")
+    print(f"{'Indicateur':<42}" + "".join(f"{n:>27}" for n in names))
+    for k in keys:
+        print(f"{k:<42}" + "".join(f"{np.nanmean(res[n][k]):>27.1f}" for n in names))
+
+    cost = {n: np.array(res[n]["Cout pondere par priorite"]) for n in names}
+    p1 = {n: np.array(res[n]["Temps moyen urgences vitales P1 (min)"]) for n in names}
+    opt, gp, ga = names[2], names[1], names[0]
+    print("\nOptimal vs glouton par priorite (baseline equitable) :")
+    print(f"  cout pondere : optimal meilleur ou egal dans {np.mean(cost[opt] <= cost[gp] + 1e-9) * 100:.0f} % des scenarios, "
+          f"gain moyen {np.mean((cost[gp] - cost[opt]) / cost[gp]) * 100:.1f} %")
+    print("Optimal vs glouton ordre d'arrivee :")
+    print(f"  cout pondere : gain moyen {np.mean((cost[ga] - cost[opt]) / cost[ga]) * 100:.1f} %")
+    print(f"  temps P1     : gain moyen {np.nanmean((p1[ga] - p1[opt]) / p1[ga]) * 100:.1f} %")
+
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
+    for ax, key, title in [(axes[0], keys[0], "Temps moyen des urgences vitales (min)"),
+                           (axes[1], keys[3], "Cout pondere par priorite")]:
+        data = [np.array(res[n][key])[~np.isnan(res[n][key])] for n in names]
+        ax.boxplot(data, tick_labels=["Glouton\narrivee", "Glouton\npriorite", "Optimal"])
+        ax.set_title(title)
+        ax.grid(alpha=0.25)
+    fig.suptitle(f"{n_seeds} scenarios aleatoires (plus bas = mieux)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    print(f"Graphique enregistre : {path}")
 
 
 # --------------------------------------------------------------------------
@@ -222,21 +287,23 @@ def main() -> None:
     ambulances, calls = generate_data()
     travel = travel_time_matrix(ambulances, calls)
 
-    greedy = greedy_dispatch(ambulances, calls, travel)
-    optimal = optimal_dispatch(ambulances, calls, travel)
+    methods = {
+        "Glouton (ordre d'arrivee)": greedy_dispatch(ambulances, calls, travel),
+        "Glouton (par priorite)": greedy_dispatch(ambulances, calls, travel, by_priority=True),
+        "Optimal (hongrois + priorites)": optimal_dispatch(ambulances, calls, travel),
+    }
+    for name, assignments in methods.items():
+        print_report(name, assignments)
 
-    print_report("Glouton (baseline)", greedy)
-    print_report("Optimal (hongrois + priorites)", optimal)
+    all_m = {n: metrics(a) for n, a in methods.items()}
+    names = list(methods)
+    print(f"\n=== Comparaison (scenario unique, graine {SEED}) ===")
+    print(f"{'Indicateur':<42}" + "".join(f"{n[:24]:>26}" for n in names))
+    for key in all_m[names[0]]:
+        print(f"{key:<42}" + "".join(f"{all_m[n][key]:>26.1f}" for n in names))
 
-    m_g, m_o = metrics(greedy), metrics(optimal)
-    print("\n=== Comparaison ===")
-    print(f"{'Indicateur':<42}{'Glouton':>10}{'Optimal':>10}{'Gain':>9}")
-    for key in m_g:
-        g, o = m_g[key], m_o[key]
-        gain = f"{(g - o) / g * 100:+.0f} %" if g else "-"
-        print(f"{key:<42}{g:>10.1f}{o:>10.1f}{gain:>9}")
-
-    plot(ambulances, calls, greedy, optimal)
+    plot(ambulances, calls, methods)
+    run_experiment()
 
 
 if __name__ == "__main__":
