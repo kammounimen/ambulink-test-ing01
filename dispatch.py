@@ -19,9 +19,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-# --------------------------------------------------------------------------
+
 # 1. Hypotheses du modele (toutes explicites pour etre discutables)
-# --------------------------------------------------------------------------
+
 SEED = 42                 # graine fixe -> resultats reproductibles
 N_AMBULANCES = 5
 N_CALLS = 10
@@ -62,9 +62,9 @@ class Assignment:
         return self.wait_min + self.travel_min
 
 
-# --------------------------------------------------------------------------
+
 # 2. Donnees fictives
-# --------------------------------------------------------------------------
+
 def generate_data(seed: int = SEED):
     """Genere 5 ambulances et 10 appels aleatoires mais reproductibles."""
     rng = np.random.default_rng(seed)
@@ -91,9 +91,8 @@ def travel_time_matrix(ambulances, calls) -> np.ndarray:
     return dist_km / SPEED_KMH * 60.0
 
 
-# --------------------------------------------------------------------------
 # 3. Methode 1 : baseline gloutonne
-# --------------------------------------------------------------------------
+
 def greedy_dispatch(ambulances, calls, travel, by_priority: bool = False) -> list[Assignment]:
     """Methode gloutonne : un appel a la fois, choix local.
 
@@ -121,9 +120,9 @@ def greedy_dispatch(ambulances, calls, travel, by_priority: bool = False) -> lis
     return sorted(result, key=lambda a: int(a.call.id[1:]))
 
 
-# --------------------------------------------------------------------------
+
 # 4. Methode 2 : affectation optimale globale (algorithme hongrois)
-# --------------------------------------------------------------------------
+
 def optimal_dispatch(ambulances, calls, travel) -> list[Assignment]:
     """Affectation globale qui minimise la somme ponderee des temps de reponse.
 
@@ -152,9 +151,9 @@ def optimal_dispatch(ambulances, calls, travel) -> list[Assignment]:
     return sorted(result, key=lambda a: int(a.call.id[1:]))
 
 
-# --------------------------------------------------------------------------
+
 # 5. Evaluation
-# --------------------------------------------------------------------------
+
 def metrics(assignments: list[Assignment]) -> dict:
     resp = np.array([a.response_min for a in assignments])
     weights = np.array([PRIORITY_WEIGHT[a.call.priority] for a in assignments])
@@ -177,9 +176,8 @@ def print_report(name: str, assignments: list[Assignment]) -> None:
         )
 
 
-# --------------------------------------------------------------------------
 # 6. Visualisation
-# --------------------------------------------------------------------------
+
 def plot(ambulances, calls, methods: dict, path="carte.png") -> None:
     """Une carte par methode : etoiles = ambulances, autres formes = appels."""
     colors = plt.cm.tab10(np.arange(len(ambulances)))
@@ -229,9 +227,9 @@ def plot(ambulances, calls, methods: dict, path="carte.png") -> None:
     print(f"Carte enregistree : {path}")
 
 
-# --------------------------------------------------------------------------
+
 # 7. Experience statistique : 100 scenarios aleatoires
-# --------------------------------------------------------------------------
+
 def run_experiment(n_seeds: int = 100, path="experience_100_graines.png") -> None:
     """Repete la comparaison sur n_seeds scenarios pour verifier que le gain
     n'est pas du au hasard d'un seul tirage."""
@@ -282,7 +280,7 @@ def run_experiment(n_seeds: int = 100, path="experience_100_graines.png") -> Non
     print(f"Graphique enregistre : {path}")
 
 
-# --------------------------------------------------------------------------
+
 def main() -> None:
     ambulances, calls = generate_data()
     travel = travel_time_matrix(ambulances, calls)
