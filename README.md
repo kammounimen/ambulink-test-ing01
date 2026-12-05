@@ -76,7 +76,7 @@ Le script affiche les affectations, les comparaisons entre les trois méthodes e
 ## Ce que je retiens
 
 - **La priorité fait l'essentiel du gain** : traiter les urgences vitales en premier réduit leur temps de réponse de 24,8 à 7 minutes.
-- **L'optimisation globale apporte un gain supplémentaire** : l'algorithme hongrois évite certains mauvais choix locaux et réduit le coût pondéré d'environ 5,2 % par rapport au glouton par priorité.
+- **L'optimisation globale apporte un gain supplémentaire** : L'algorithme hongrois améliore l'affectation globale en réduisant le coût pondéré de 5,2 % en moyenne par rapport au glouton par priorité, même si certains appels peuvent avoir un temps de réponse individuel plus élevé.
 - Les performances dépendent des hypothèses du modèle : missions de 30 minutes, appels simultanés et vitesse constante. Les résultats devront être réévalués avec des données réelles et des conditions de circulation.
 
 ---
